@@ -35,3 +35,20 @@ raw_report <- function(id, created, closed = NA_character_, ...) {
   ) |>
     mutate(...)
 }
+
+# Made-up reports where a good record nearby makes a quick fix more likely
+made_up_reports <- function() {
+  set.seed(1)
+  tibble(
+    nearby_fast_share = runif(400),
+    nearby_waiting = runif(400, 0, 5),
+    fixed_in_week = runif(400) < nearby_fast_share,
+    days_to_close = if_else(fixed_in_week, 3, 30)
+  )
+}
+
+# One report with a bad record nearby, then one with a good record
+bad_then_good <- tibble(
+  nearby_fast_share = c(0.1, 0.9),
+  nearby_waiting = 2
+)
