@@ -1,0 +1,5 @@
+# Use the same line endings on every computer
+* text=auto eol=lf
+
+# Count SQL in the language bar on GitHub
+*.sql linguist-detectable

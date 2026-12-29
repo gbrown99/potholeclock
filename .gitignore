@@ -1,0 +1,19 @@
+# R and RStudio
+.Rhistory
+.RData
+.Ruserdata
+.Rproj.user
+
+# Passwords and keys belong here, so it must never be committed
+.Renviron
+
+# Big files that the scripts download or rebuild
+/data-raw/*
+!/data-raw/README.md
+/data/
+
+# Quarto's working files
+/.quarto/
+**/*.quarto_ipynb
+/index_files/
+/docs/figures/
