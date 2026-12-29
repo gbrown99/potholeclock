@@ -16,6 +16,13 @@ jobs:
         with:
           r-version: renv
           use-public-rspm: true
+      - name: Install the Linux libraries that the packages need
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake pandoc \
+            libcurl4-openssl-dev libfontconfig1-dev libfreetype6-dev \
+            libfribidi-dev libharfbuzz-dev libjpeg-dev libpng-dev \
+            libtiff-dev libuv1-dev libwebp-dev libx11-dev
       - uses: r-lib/actions/setup-renv@v2
       - name: Run the tests
         run: Rscript -e 'testthat::test_dir("tests/testthat")'
