@@ -1,0 +1,224 @@
+---
+title: "Will Chicago fix this pothole within a week?"
+format:
+  html:
+    toc: true
+    embed-resources: true
+execute:
+  echo: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+library(tidyverse)
+library(knitr)
+
+read_result <- function(name) {
+  read_csv(paste0("results/", name, ".csv"), show_col_types = FALSE)
+}
+percent <- function(x) scales::percent(x, accuracy = 1)
+
+# The final test on 2026
+scores <- read_result("final_scores")
+same <- filter(scores, model == "Same chance for every report")
+usual <- filter(scores, model == "Usual for that month")
+chosen <- filter(scores, model == "Chosen model")
+
+# Reports given a chance above 50%
+high <- filter(read_result("final_bands"), predicted > 0.5)
+
+groups <- read_result("final_groups")
+months <- filter(groups, split_by == "month")
+repair <- filter(groups, split_by == "has_repair")
+tested <- sum(months$reports)
+
+days <- read_result("final_days")
+days_usual <- filter(days, model == "Usual for that month")
+days_model <- filter(days, model == "Regression: month and nearby")
+```
+
+When someone in Chicago reports a pothole, how likely is it to be fixed within
+a week? I built a model in R that answers this from what was known on the day
+of the report. The code is
+[on GitHub](https://github.com/gbrown99/potholeclock).
+
+I tested it on `r scales::comma(tested)` reports from 2026 that it had never
+seen. It was right `r percent(chosen$right)` of the time. Going by the month
+alone was right `r percent(usual$right)` of the time, and giving every report
+the same answer was right `r percent(same$right)` of the time.
+
+The time of year matters a lot. From 2020 to 2024, most potholes reported in
+winter were fixed within a week, and most of those reported in summer weren't.
+
+```{r}
+#| label: by-month
+#| fig-alt: Share fixed within a week by month, from 71% in January to 20% in June
+include_graphics("figures/by_month.png")
+```
+
+## The data
+
+I used three public sources: Chicago's 311 pothole reports, the city's list of
+finished repairs, and daily weather from O'Hare airport.
+
+I left out reports that the city marked as duplicates or cancelled. I also left
+out reports that were closed within an hour of coming in. From 2020 to 2025
+that was about one in five. Almost all of them came in on weekdays between 6 am
+and 4 pm, and 97% were on the list of finished repairs. They look like repairs
+that were already done when someone typed them in. This means the model is
+about potholes that are still open an hour after the report.
+
+## What the model uses
+
+For each report, the model gets three things:
+
+- the month
+- how many reports were waiting nearby that morning
+- of the reports closed nearby in the last 60 days, the share that took a week
+  or less
+
+Nearby means the same map square, which is about 2 km wide. If nothing was
+closed there in the last 60 days, the model gets the share for the whole city.
+The last two only count up to the day before the report, so the model never
+sees anything that hadn't happened yet.
+
+## Choosing the model
+
+I trained each model on 2020 to 2024 and compared them on 2025. The first two
+rows are simple guesses that a useful model has to beat.
+
+```{r}
+#| label: choosing
+score_table <- function(scores) {
+  scores |>
+    mutate(right = percent(right)) |>
+    kable(
+      digits = c(0, 0, 4, 3), align = "lrrr",
+      col.names = c("Model", "Right", "Brier score", "AUC")
+    )
+}
+score_table(read_result("scores_2025"))
+```
+
+A chance above 50% counts as a yes. Fewer than half the reports in the training
+years were fixed within a week, so the first guess always says no.
+
+The Brier score is the average squared gap between the chance the model gave
+and what happened, so lower is better. AUC is how often a pothole that was
+fixed in a week got a higher chance than one that wasn't. Guessing would score
+0.5.
+
+I took the lowest Brier score, unless a simpler model was within 0.002 of it.
+That gave me the logistic regression with the month and the two nearby numbers.
+Adding the recent weather scored slightly better, but by less than 0.002.
+Adding the weekday and how the report came in didn't help, and the citywide
+counts made the score worse. A random forest with every input didn't beat the
+regression either. I made this choice before I scored any model on 2026.
+
+## The final test
+
+I trained the chosen model again on 2020 to 2025 and ran it once on 2026. I
+left out reports from the last seven days before the download, because it was
+too early to know if they'd be fixed within a week.
+
+```{r}
+#| label: final
+score_table(scores)
+```
+
+I also checked whether the chances come true. If the model says 80% for a group
+of reports, about 80% of them should be fixed within a week.
+
+```{r}
+#| label: chances
+#| fig-alt: Ten dots for the chance the model gave and the share fixed within a week. Above 40%, every dot is below the line where they would match.
+#| out-width: 525px
+include_graphics("figures/calibration.png")
+```
+
+Up to about 40%, the dots are close to the line. Above that, every dot is below
+it, so the model is too optimistic. When it gave a chance above 50%, the
+average was `r percent(weighted.mean(high$predicted, high$reports))`, but only
+`r percent(weighted.mean(high$actual, high$reports))` of those potholes were
+fixed within a week. The likely reason is that the city was slower in 2026. It
+fixed `r percent(weighted.mean(months$share_fixed, months$reports))` of reports
+within a week, compared with 46% in the years the model learned from.
+
+This is how it did in each month:
+
+```{r}
+#| label: months
+months |>
+  transmute(
+    month.name[as.integer(group)], scales::comma(reports),
+    percent(share_fixed), percent(guess_right), percent(model_right)
+  ) |>
+  kable(
+    col.names = c(
+      "Month", "Reports", "Fixed in a week", "Month guess right", "Model right"
+    ),
+    align = "lrrrr"
+  )
+```
+
+The model does worst in January and March, when it's right only about half the
+time. It gave most of those reports a high chance, because winter repairs are
+usually quick. From 2020 to 2024, about 70% of the reports from those two
+months were fixed within a week. In 2026 it was
+`r percent(months$share_fixed[months$group == 1])` in January and
+`r percent(months$share_fixed[months$group == 3])` in March, so saying no to
+every March report would have been right more often than the model. The data
+doesn't say why the city was slower.
+
+The model helped most in April and December. Repairs were slower than usual
+then too, but more reports than usual were waiting nearby, and the model could
+see that. From May to November it was about the same as going by the month,
+because both said no to almost every report.
+
+## How many days?
+
+I also trained a model for the number of days, with the same three inputs. For
+reports from January to June 2026, it missed by
+`r round(days_model$average_miss, 1)` days on average. The usual number for the
+month missed by `r round(days_usual$average_miss, 1)`, so the model is only a
+little better.
+
+I left out later reports, because slow repairs might not be finished yet. I
+also had to leave out `r days_model$still_open` reports from January to June
+that were still open.
+
+## Limits
+
+- Closed doesn't always mean patched. The model was right
+  `r percent(repair$model_right[repair$group == "TRUE"])` of the time for
+  reports with a matching repair on the city's list, and
+  `r percent(repair$model_right[repair$group == "FALSE"])` for the rest.
+- The city may mark a report as a duplicate or cancelled some time after it
+  comes in. A live version of this model wouldn't know that on the first day.
+- Reports from the same week share the same conditions, so they aren't
+  independent. That's why I tested the model on a new year and didn't rely on
+  p-values.
+- How fast the city works changes from year to year, so the model would need
+  new data to stay useful.
+- I didn't compare neighbourhoods, because this data can't explain why repairs
+  take longer in some places.
+
+## Sources
+
+- [Chicago 311 requests](https://data.cityofchicago.org/d/v6vf-nfxy) and
+  [Potholes Patched](https://data.cityofchicago.org/d/wqdh-9gek), City of
+  Chicago
+- Menne, M.J., and others (2012). Global Historical Climatology Network Daily,
+  version 3. NOAA. <https://doi.org/10.7289/V5D21VHZ>
+
+I downloaded the data on December 29, 2026. The city asks projects that use its
+data to show
+[this notice](https://www.chicago.gov/city/en/narr/foia/data_disclaimer.html):
+
+> This site provides applications using data that has been modified for use from
+> its original source, www.cityofchicago.org, the official website of the City
+> of Chicago. The City of Chicago makes no claims as to the content, accuracy,
+> timeliness, or completeness of any of the data provided at this site. The
+> data provided at this site is subject to change at any time. It is understood
+> that the data provided at this site is being used at one's own risk.
