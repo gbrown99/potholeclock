@@ -41,3 +41,25 @@ month_chart <- function(by_month) {
     theme_potholes() +
     theme(panel.grid.major.x = element_blank())
 }
+
+#' Dots for the predicted chance against what happened
+#'
+#' @param bands The result of `compare_bands()`.
+calibration_chart <- function(bands) {
+  ggplot(bands, aes(predicted, actual)) +
+    geom_abline(linetype = "dashed", colour = "#666666") +
+    geom_point(aes(size = reports), colour = "#257de0") +
+    scale_size_area(max_size = 7, guide = "none") +
+    scale_x_continuous(labels = scales::percent, limits = c(0, 1)) +
+    scale_y_continuous(labels = scales::percent, limits = c(0, 1)) +
+    labs(
+      title = "Do the chances come true?",
+      subtitle = paste0(
+        "Each dot is a group of reports given a similar chance.\n",
+        "Bigger dots have more reports.\n",
+        "On the dashed line, the chances are exactly right."
+      ),
+      x = "Chance the model gave", y = "Share fixed within a week"
+    ) +
+    theme_potholes()
+}
